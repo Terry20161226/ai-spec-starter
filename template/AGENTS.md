@@ -1,6 +1,6 @@
 # AGENTS.md — __PROJECT_NAME__ Agent 工程规范
 
-核心约束见 [工作流说明](WORKFLOW.md) 与 [门禁配置](.spec-kit.json)。
+核心约束见 WORKFLOW.md 与 .spec-kit.json。接入状态可运行 node scripts/spec-kit.mjs doctor --json，需求选型可运行 node scripts/spec-kit.mjs route --request "<需求>" --json。
 
 ## 工作边界
 
@@ -16,3 +16,4 @@
 - 主干分支：`__TARGET_BRANCH__`
 - 启用门禁预设：见 `.spec-kit.json#presets`
 - 项目专属技能放置于：`.agents/skills/<domain>-patterns/SKILL.md`（修改后运行 `bash .agents/update.sh` 同步至多 IDE）
+- 项目专属风险信号放置于 `.spec-kit.json#workflow.riskSignals`，不要把业务术语硬编码到 starter 内核。

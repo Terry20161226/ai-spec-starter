@@ -37,10 +37,24 @@ test('init.sh 面向 Python 仓库自动识别 presets、校验镜像防漂移�
   assert.match(initRes.stdout, new RegExp(`version=none -> ${expectedVersion.replaceAll('.', '\\.')}`));
 
   const cfg = JSON.parse(readFileSync(join(repo, '.spec-kit.json'), 'utf8'));
+  assert.equal(cfg.version, 2);
   assert.equal(cfg.project.targetBranch, 'main');
   assert.deepEqual(cfg.presets, ['secrets-baseline', 'python-safety']);
   assert.equal(existsSync(join(repo, '.claude/skills/direct-fix/SKILL.md')), true);
   assert.equal(existsSync(join(repo, '.qoder/commands/spec/propose.md')), true);
+
+  const route = spawnSync('node', ['scripts/spec-kit.mjs', 'route', '--request', '新增数据库迁移'], {
+    cwd: repo,
+    encoding: 'utf8',
+  });
+  assert.equal(route.status, 0, route.stderr);
+  assert.equal(JSON.parse(route.stdout).workflow, 'spec-full');
+  const doctor = spawnSync('node', ['scripts/spec-kit.mjs', 'doctor', '--json'], {
+    cwd: repo,
+    encoding: 'utf8',
+  });
+  assert.equal(doctor.status, 0, doctor.stderr + doctor.stdout);
+  assert.equal(JSON.parse(doctor.stdout).status, 'PASS');
 
   // 自定义 AGENTS.md 后重跑 init.sh，验证升级不覆盖自定义内容
   writeFileSync(join(repo, 'AGENTS.md'), '# custom rules kept\n');
@@ -119,7 +133,7 @@ test('init.sh 面向 Java+develop 仓库自动识别并验证真实 git push 触
   assert.equal(initRes.status, 0, initRes.stderr);
   const cfg = JSON.parse(readFileSync(join(repo, '.spec-kit.json'), 'utf8'));
   assert.equal(cfg.project.targetBranch, 'develop');
-  assert.deepEqual(cfg.presets, ['secrets-baseline', 'java-jakarta', 'sql-flyway']);
+  assert.deepEqual(cfg.presets, ['secrets-baseline', 'java-jakarta']);
 
   git(repo, ['add', '.']);
   git(repo, ['commit', '-m', 'chore: bootstrap starter']);
@@ -188,7 +202,11 @@ test('ai-spec-starter 自举检查：全部 Shell 脚本语法合法且仓内文
   ];
   for (const rel of scripts) {
     const syntax = spawnSync('bash', ['-n', join(STARTER_ROOT, rel)], { encoding: 'utf8' });
-    assert.equal(syntax.status, 0, `${rel}: ${syntax.stderr}`);
+    assert.equal(syntax.status, 0, rel + ': ' + syntax.stderr);
+  }
+  for (const rel of ['template/scripts/spec-gates.mjs', 'template/scripts/spec-kit.mjs']) {
+    const syntax = spawnSync('node', ['--check', join(STARTER_ROOT, rel)], { encoding: 'utf8' });
+    assert.equal(syntax.status, 0, rel + ': ' + syntax.stderr);
   }
   const tracked = git(STARTER_ROOT, ['ls-files']).split('\n').filter(Boolean);
   const cfg = loadSpecKitConfig(STARTER_ROOT);
@@ -198,4 +216,28 @@ test('ai-spec-starter 自举检查：全部 Shell 脚本语法合法且仓内文
     (rel) => readFileSync(join(STARTER_ROOT, rel), 'utf8').split('\n').map((l) => `+${l}`),
   );
   assert.notEqual(res.status, 'FAIL', JSON.stringify(res.findings));
+});
+
+test('init.sh dry-run 不写入目标项目，并默认保留项目入口文件', () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'starter-dry-run-'));
+  temps.push(workspace);
+  const repo = join(workspace, 'target');
+  mkdirSync(repo, { recursive: true });
+  git(repo, ['init', '-b', 'main']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  git(repo, ['config', 'user.name', 'Test']);
+  writeFileSync(join(repo, 'AGENTS.md'), '# project-owned\n');
+  writeFileSync(join(repo, '.spec-kit.json'), '{"version":1}\n');
+  git(repo, ['add', '.']);
+  git(repo, ['commit', '-m', 'chore: init target']);
+
+  const dryRun = spawnSync('bash', [INIT_SH, repo, '--dry-run'], { encoding: 'utf8' });
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  assert.equal(existsSync(join(repo, 'scripts/spec-kit.mjs')), false);
+  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), '# project-owned\n');
+
+  const initRes = spawnSync('bash', [INIT_SH, repo, '--no-hooks'], { encoding: 'utf8' });
+  assert.equal(initRes.status, 0, initRes.stderr);
+  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), '# project-owned\n');
+  assert.equal(JSON.parse(readFileSync(join(repo, '.spec-kit.json'), 'utf8')).version, 1);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 轻量可配置静态交付门禁 v0.2.3（零外部 npm 依赖）。
+ * 轻量可配置静态交付门禁 v0.3.0（零外部 npm 依赖）。
  * 读取仓库根目录 .spec-kit.json：
  *   - project.targetBranch / project.worktreeRequired
  *   - presets: java-jakarta | ts-no-float-money | sql-flyway | python-safety | secrets-baseline
@@ -17,8 +17,21 @@ const GIT = '/usr/bin/git';
 const FULL_COMMIT = /^[0-9a-f]{40}$/;
 
 const DEFAULT_CONFIG = {
+  version: 2,
   project: { name: 'project', targetBranch: 'main', worktreeRequired: true },
   presets: ['secrets-baseline'],
+  workflow: {
+    default: 'direct-fix',
+    fullSpecSignals: [
+      'database_migration',
+      'cross_service_contract',
+      'state_machine_refactor',
+      'permission_model_change',
+      'async_side_effect',
+      'transaction_concurrency',
+    ],
+    riskSignals: [],
+  },
   paths: {
     migrationRegex: '(?:^|/)(?:db/migration|migrations|alembic/versions)/|(?:^|/)V\\d+(?:[._]\\d+)*__[^/]+\\.sql$',
     javaSourceRegex: '\\.java$',
@@ -29,6 +42,14 @@ const DEFAULT_CONFIG = {
   disableGuardrails: [],
   customGuardrails: [],
 };
+
+const KNOWN_PRESETS = new Set([
+  'java-jakarta',
+  'ts-no-float-money',
+  'sql-flyway',
+  'python-safety',
+  'secrets-baseline',
+]);
 
 class GateError extends Error {
   constructor(failureClass, message) {
@@ -81,12 +102,78 @@ export function loadSpecKitConfig(root) {
     fail('INSUFFICIENT_EVIDENCE', `.spec-kit.json 解析失败：${error.message}`);
   }
   return {
+    version: Number.isInteger(parsed.version) ? parsed.version : 1,
     project: { ...DEFAULT_CONFIG.project, ...(parsed.project ?? {}) },
     presets: Array.isArray(parsed.presets) ? parsed.presets : DEFAULT_CONFIG.presets,
+    workflow: {
+      ...DEFAULT_CONFIG.workflow,
+      ...(parsed.workflow ?? {}),
+      fullSpecSignals: Array.isArray(parsed.workflow?.fullSpecSignals)
+        ? parsed.workflow.fullSpecSignals
+        : DEFAULT_CONFIG.workflow.fullSpecSignals,
+      riskSignals: Array.isArray(parsed.workflow?.riskSignals)
+        ? parsed.workflow.riskSignals
+        : DEFAULT_CONFIG.workflow.riskSignals,
+    },
     paths: { ...DEFAULT_CONFIG.paths, ...(parsed.paths ?? {}) },
     disableGuardrails: Array.isArray(parsed.disableGuardrails) ? parsed.disableGuardrails : [],
     customGuardrails: Array.isArray(parsed.customGuardrails) ? parsed.customGuardrails : [],
   };
+}
+
+export function validateSpecKitConfig(config) {
+  const errors = [];
+  const version = config?.version ?? 1;
+  if (!Number.isInteger(version) || version < 1 || version > DEFAULT_CONFIG.version) {
+    errors.push('version 必须是 1-' + DEFAULT_CONFIG.version + ' 的整数');
+  }
+  if (!config?.project?.name || typeof config.project.name !== 'string') {
+    errors.push('project.name 必须是非空字符串');
+  }
+  if (!config?.project?.targetBranch || typeof config.project.targetBranch !== 'string') {
+    errors.push('project.targetBranch 必须是非空字符串');
+  }
+  if (!Array.isArray(config?.presets)) {
+    errors.push('presets 必须是数组');
+  } else {
+    for (const preset of config.presets) {
+      if (!KNOWN_PRESETS.has(preset)) errors.push('未知 preset：' + preset);
+    }
+  }
+  if (!['direct-fix', 'spec-lite', 'spec-full'].includes(config?.workflow?.default)) {
+    errors.push('workflow.default 必须是 direct-fix、spec-lite 或 spec-full');
+  }
+  if (!Array.isArray(config?.workflow?.fullSpecSignals)) {
+    errors.push('workflow.fullSpecSignals 必须是数组');
+  }
+  if (!Array.isArray(config?.workflow?.riskSignals)) {
+    errors.push('workflow.riskSignals 必须是数组');
+  } else {
+    for (const signal of config.workflow.riskSignals) {
+      if (!signal || typeof signal.id !== 'string' || !signal.id.trim()) {
+        errors.push('workflow.riskSignals 中每项必须包含非空 id');
+        continue;
+      }
+      if (!Array.isArray(signal.patterns) || signal.patterns.length === 0) {
+        errors.push('workflow.riskSignals[' + signal.id + '] 必须包含 patterns 数组');
+        continue;
+      }
+      for (const pattern of signal.patterns) {
+        try { new RegExp(pattern, 'i'); } catch (error) {
+          errors.push('workflow.riskSignals[' + signal.id + '] 正则非法：' + error.message);
+        }
+      }
+    }
+  }
+  for (const [key, value] of Object.entries(config?.paths ?? {})) {
+    if (typeof value !== 'string') errors.push('paths.' + key + ' 必须是字符串');
+    else {
+      try { new RegExp(value, key === 'migrationRegex' ? 'i' : ''); } catch (error) {
+        errors.push('paths.' + key + ' 正则非法：' + error.message);
+      }
+    }
+  }
+  return errors;
 }
 
 /** 解析 name-status -z 输出，返回去重排序路径及 statusMap（A/M/D/R/C）。 */
@@ -411,6 +498,8 @@ export function runStagedGuardrails({ root = DEFAULT_ROOT } = {}) {
   let physicalRoot;
   try { physicalRoot = realpathSync(root); } catch { fail('INSUFFICIENT_EVIDENCE', `仓库根目录不可读：${root}`); }
   const config = loadSpecKitConfig(physicalRoot);
+  const configErrors = validateSpecKitConfig(config);
+  if (configErrors.length > 0) fail('INSUFFICIENT_EVIDENCE', '配置校验失败：' + configErrors.join('；'));
   const { paths, statusByPath } = parseChangedEntries(
     runGit(physicalRoot, ['diff', '--cached', '--name-status', '-z', '--no-renames', '--']).stdout,
   );
@@ -444,6 +533,8 @@ export function runMinimalGates({ root = DEFAULT_ROOT, targetBranch = null, test
   let physicalRoot;
   try { physicalRoot = realpathSync(root); } catch { fail('INSUFFICIENT_EVIDENCE', `仓库根目录不可读：${root}`); }
   const config = loadSpecKitConfig(physicalRoot);
+  const configErrors = validateSpecKitConfig(config);
+  if (configErrors.length > 0) fail('INSUFFICIENT_EVIDENCE', '配置校验失败：' + configErrors.join('；'));
   const target = targetBranch || config.project.targetBranch;
 
   const gitDir = resolve(physicalRoot, gitText(physicalRoot, ['rev-parse', '--git-dir']));

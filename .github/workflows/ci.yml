@@ -32,4 +32,4 @@ jobs:
           git diff --check
 
       - name: Run starter unit and E2E tests
-        run: node --test tests/starter.test.mjs template/scripts/spec-gates.test.mjs
+        run: node --test tests/starter.test.mjs template/scripts/spec-gates.test.mjs template/scripts/spec-kit.test.mjs

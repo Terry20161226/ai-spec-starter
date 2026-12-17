@@ -23,7 +23,7 @@ jobs:
       - name: Verify starter scripts and tests
         run: |
           bash -n init.sh template/.agents/update.sh template/scripts/*.sh template/.githooks/*
-          node --test tests/starter.test.mjs template/scripts/spec-gates.test.mjs
+          node --test tests/starter.test.mjs template/scripts/spec-gates.test.mjs template/scripts/spec-kit.test.mjs
 
       - name: Create GitHub Release
         env:

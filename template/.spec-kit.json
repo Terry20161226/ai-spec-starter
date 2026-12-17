@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "project": {
     "name": "__PROJECT_NAME__",
     "targetBranch": "__TARGET_BRANCH__",
@@ -11,8 +11,11 @@
       "database_migration",
       "cross_service_contract",
       "state_machine_refactor",
-      "permission_model_change"
-    ]
+      "permission_model_change",
+      "async_side_effect",
+      "transaction_concurrency"
+    ],
+    "riskSignals": []
   },
   "presets": __PRESETS_JSON__,
   "paths": {

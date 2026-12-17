@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0] - 2026-12-17
+
+### Added
+- scripts/spec-kit.mjs route：根据自然语言需求识别研发意图、项目风险信号并推荐 direct-fix、spec-lite 或 spec-full。
+- scripts/spec-kit.mjs doctor：检查 starter 文件、配置、目标分支、Git Hook 和多 IDE 规则镜像。
+- spec-route skill 与 route command，支持 AI 工具调用统一的流程路由入口。
+- 初始化脚本支持 --dry-run、--no-hooks 和 --replace-project-files，并默认保留目标项目入口文件。
+- .spec-kit.json v2 支持项目自定义 workflow.riskSignals，将业务术语留在接入项目配置中。
+
+### Changed
+- 配置校验进入静态门禁，非法版本、preset、正则或流程配置会 fail closed。
+- 自动识别技术栈时只依据实际源码扩展名启用 TypeScript 门禁，减少无关 package.json 造成的误报。
+- 完善 starter README，明确内核、项目适配层和业务规格的职责边界。
+
 All notable changes to `ai-spec-starter` are documented in this file.
 
 ## [0.2.3] - 2026-11-27
